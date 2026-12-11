@@ -217,7 +217,6 @@ watch(
 
 onBeforeUnmount(() => {
   disposed = true
-  clearStartCountdown()
   clearTimeout(playbackTimer)
   clearTimeout(trackTimer)
   audio.value?.pause()
@@ -338,36 +337,15 @@ function togglePlayback() {
   }
 }
 
-const startCountdown = ref(0)
-let startCountdownTimer: ReturnType<typeof setInterval> | undefined
-
-function clearStartCountdown() {
-  clearInterval(startCountdownTimer)
-  startCountdown.value = 0
-}
-
 function playFromStartScreen() {
-  if (playing.value) {
-    togglePlayback()
-    return
+  if (!playing.value && clip.value?.source === 'youtube') {
+    youtubeHost.value?.scrollIntoView({ behavior: 'instant', block: 'center' })
   }
-  if (startCountdown.value || !clip.value) return
 
-  startCountdown.value = 3
-  startCountdownTimer = setInterval(() => {
-    startCountdown.value -= 1
-    if (startCountdown.value > 0) return
-
-    clearStartCountdown()
-    if (clip.value?.source === 'youtube') {
-      youtubeHost.value?.scrollIntoView({ behavior: 'instant', block: 'center' })
-    }
-    togglePlayback()
-  }, 1000)
+  togglePlayback()
 }
 
 async function retry() {
-  clearStartCountdown()
   waitingForPlayback.value = false
   clearTimeout(playbackTimer)
   playbackTimer = undefined
@@ -387,16 +365,7 @@ async function retry() {
     v-if="!test && !error && !playbackError"
     class="grid min-h-dvh place-items-center px-6"
   >
-    <p
-      v-if="startCountdown"
-      role="status"
-      class="text-8xl font-black tabular-nums"
-      :aria-label="t('sets.countdownSeconds', { count: startCountdown })"
-    >
-      {{ startCountdown }}
-    </p>
     <UButton
-      v-else
       size="xl"
       class="min-h-16 rounded-full px-10 text-xl font-bold"
       :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'"
