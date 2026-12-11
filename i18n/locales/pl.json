@@ -128,7 +128,8 @@
       "timeout": "Odtwarzacz nie potwierdził 5 sekund odsłuchu w limicie czasu."
     },
     "cardPlaybackNeedsClick": "Naciśnij Odtwórz, aby uruchomić utwór.",
-    "cardYouTubeNeedsTap": "Dotknij trójkąta ▶ bezpośrednio na filmie, aby włączyć dźwięk."
+    "cardYouTubeNeedsTap": "Dotknij trójkąta ▶ bezpośrednio na filmie, aby włączyć dźwięk.",
+    "countdownSeconds": "Start za {count} s"
   },
   "locale": {
     "label": "Język",

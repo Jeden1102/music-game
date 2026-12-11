@@ -128,7 +128,8 @@
       "timeout": "The player did not confirm five seconds of playback before the timeout."
     },
     "cardPlaybackNeedsClick": "Press Play to start the track.",
-    "cardYouTubeNeedsTap": "Tap the ▶ button directly on the video to start playback with sound."
+    "cardYouTubeNeedsTap": "Tap the ▶ button directly on the video to start playback with sound.",
+    "countdownSeconds": "Starting in {count} s"
   },
   "locale": {
     "label": "Language",
