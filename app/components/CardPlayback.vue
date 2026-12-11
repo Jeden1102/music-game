@@ -452,10 +452,12 @@ async function retry() {
     <div
       v-if="clip?.source === 'youtube' && !playbackError"
       ref="youtubeHost"
-      class="mb-4 aspect-video min-h-[200px] bg-black"
+      class="my-4 aspect-video min-h-[200px] bg-black"
     />
 
-    <div class="absolute left-0 top-0 size-full bg-red-400"></div>
+    <div
+      class="absolute left-0 top-0 size-full bg-black/90 backdrop-blur-2xl"
+    ></div>
   </div>
 
   <UAlert
