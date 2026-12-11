@@ -129,7 +129,8 @@
     },
     "playbackCountdown": "Start za {seconds} s",
     "cardPlaybackNeedsClick": "Naciśnij Odtwórz, aby uruchomić utwór.",
-    "cardYouTubeNeedsTap": "Dotknij trójkąta ▶ bezpośrednio na filmie, aby włączyć dźwięk."
+    "cardYouTubeNeedsTap": "Dotknij trójkąta ▶ bezpośrednio na filmie, aby włączyć dźwięk.",
+    "beginListening": "Rozpocznij odsłuch"
   },
   "locale": {
     "label": "Język",

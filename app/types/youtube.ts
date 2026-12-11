@@ -2,6 +2,7 @@ export interface YouTubePlayer {
   loadVideoById: (options: { videoId: string, startSeconds?: number }) => void
   cueVideoById: (options: { videoId: string, startSeconds?: number }) => void
   seekTo: (seconds: number, allowSeekAhead: boolean) => void
+  mute: () => void
   unMute: () => void
   playVideo: () => void
   pauseVideo: () => void
