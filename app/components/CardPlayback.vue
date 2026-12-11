@@ -107,6 +107,7 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
   let observer: IntersectionObserver | undefined
   let visible = false
   let started = false
+  let autoplayTimer: ReturnType<typeof setTimeout> | undefined
 
   function startVisiblePlayback() {
     if (!active || automaticFinished || started || !visible || document.hidden || !player) return
@@ -115,6 +116,10 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
     if (autoTest) {
       player.unMute()
       startTestAttempt()
+    } else {
+      autoplayTimer = setTimeout(() => {
+        if (active && !playing.value) waitForPlaybackClick()
+      }, 3500)
     }
     player.playVideo()
   }
@@ -129,6 +134,7 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
     observer?.disconnect()
     document.removeEventListener('visibilitychange', startVisiblePlayback)
     clearTimeout(readyTimeout)
+    clearTimeout(autoplayTimer)
     stopCountdown()
     player?.destroy()
     player = undefined
@@ -166,15 +172,24 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
           observer.observe(host)
           document.addEventListener('visibilitychange', startVisiblePlayback)
         },
-        onAutoplayBlocked: () => { if (active && (!test || autoTest)) waitForPlaybackClick() },
+        onAutoplayBlocked: () => {
+          if (!active || (test && !autoTest)) return
+          clearTimeout(autoplayTimer)
+          waitForPlaybackClick()
+        },
         onStateChange: ({ data }) => {
           if (!active) return
           playing.value = data === api.PlayerState.PLAYING
-          if (playing.value) waitingForPlayback.value = false
+          if (playing.value) {
+            clearTimeout(autoplayTimer)
+            waitingForPlayback.value = false
+          }
           if (data === api.PlayerState.ENDED) clipEnded.value = true
         },
         onError: ({ data }) => {
           if (!active) return
+          clearTimeout(autoplayTimer)
+          waitingForPlayback.value = false
           playing.value = false
           stopCountdown()
           errorCode.value = data
@@ -387,10 +402,13 @@ async function retry() {
   <UAlert
     v-if="waitingForPlayback"
     color="warning"
-    :description="t(test ? 'sets.playbackNeedsClick' : 'sets.cardPlaybackNeedsClick')"
+    :description="t(!test && clip?.source === 'youtube'
+      ? 'sets.cardYouTubeNeedsTap'
+      : test ? 'sets.playbackNeedsClick' : 'sets.cardPlaybackNeedsClick')"
   />
   <UButton
-    v-if="(test || countdownDone) && (!autoTest || waitingForPlayback) && clip && !playbackError && !error"
+    v-if="(test || countdownDone) && (!autoTest || waitingForPlayback) && clip && !playbackError && !error
+      && (test || !waitingForPlayback || clip.source !== 'youtube')"
     class="mt-2"
     size="xl"
     :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'"
