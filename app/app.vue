@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { t, locale } = useI18n()
+const route = useRoute()
 
 useHead(() => ({
   meta: [
@@ -28,7 +29,10 @@ useSeoMeta({
     <NuxtLoadingIndicator color="#f77f00" />
 
     <div class="flex min-h-screen flex-col print:block print:min-h-0">
-      <AppHeader class="print:hidden" />
+      <AppHeader
+        v-if="!route.meta.standalonePlayback"
+        class="print:hidden"
+      />
 
       <UMain class="flex-1">
         <NuxtPage />
