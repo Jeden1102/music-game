@@ -20,7 +20,7 @@ function unknownAvailability(): YouTubeOEmbedInfo {
   return { playable: true, known: false, title: null, authorName: null }
 }
 
-export async function getYouTubeOEmbedInfo(youtubeId: string): Promise<YouTubeOEmbedInfo> {
+export async function getYouTubeOEmbedInfo(youtubeId: string, signal?: AbortSignal): Promise<YouTubeOEmbedInfo> {
   const cached = availabilityCache.get(youtubeId)
 
   if (cached && cached.expiresAt > Date.now()) {
@@ -36,13 +36,14 @@ export async function getYouTubeOEmbedInfo(youtubeId: string): Promise<YouTubeOE
   url.searchParams.set('url', `https://www.youtube.com/watch?v=${youtubeId}`)
   url.searchParams.set('format', 'json')
 
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   try {
     const response = await fetch(url, {
       headers: {
         'accept': 'application/json',
         'user-agent': 'Mozilla/5.0 (compatible; Musicline/1.0)'
       },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     })
 
     if (response.ok) {

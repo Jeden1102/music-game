@@ -2,6 +2,7 @@ export interface YouTubePlayer {
   loadVideoById: (options: { videoId: string, startSeconds?: number }) => void
   cueVideoById: (options: { videoId: string, startSeconds?: number }) => void
   seekTo: (seconds: number, allowSeekAhead: boolean) => void
+  unMute: () => void
   playVideo: () => void
   pauseVideo: () => void
   getCurrentTime: () => number
@@ -22,6 +23,7 @@ export interface YouTubePlayerOptions {
   height?: string | number
   playerVars?: Record<string, string | number>
   events?: {
+    onAutoplayBlocked?: () => void
     onReady?: (event: { target: YouTubePlayer }) => void
     onStateChange?: (event: YouTubePlayerEvent) => void
     onError?: (event: { data: number }) => void

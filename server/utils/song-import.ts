@@ -166,6 +166,7 @@ export async function importSongs(songs: SongImportItem[]): Promise<SongImportRe
         }
     const existing = await prisma.song.findFirst({
       where: {
+        categoryId,
         title: song.title,
         artist: song.artist,
         releaseYear: song.releaseYear

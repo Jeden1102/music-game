@@ -35,6 +35,7 @@ async function main() {
     for (const song of category.songs) {
       const existing = await prisma.song.findFirst({
         where: {
+          categoryId: categoryRecord.id,
           title: song.title,
           artist: song.artist,
           releaseYear: song.releaseYear

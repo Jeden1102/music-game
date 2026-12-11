@@ -123,3 +123,141 @@
   }
 }
 
+
+[data-print-cards] {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+
+[data-print-sheet] {
+  display: contents;
+}
+
+[data-print-card] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--ui-border);
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: var(--ui-bg-elevated);
+}
+
+[data-print-front],
+[data-print-answer] {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-width: 0;
+  padding: 0.5rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+[data-print-front] {
+  background: white;
+}
+
+[data-print-answer] {
+  border-inline-start: 1px dashed var(--ui-border);
+  line-height: 1.25;
+}
+
+[data-print-answer] strong {
+  font-size: 1.5rem;
+}
+
+[data-print-category] {
+  margin-top: 0.25rem;
+  color: var(--ui-text-muted);
+  font-size: 0.625rem;
+}
+
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  html, body {
+    min-height: 0 !important;
+    background: white !important;
+    color: black !important;
+  }
+
+  [data-set-print] {
+    max-width: none;
+    padding: 0;
+  }
+
+  [data-print-cards] {
+    display: block;
+    font-family: system-ui, sans-serif;
+  }
+
+  [data-print-sheet] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: 21.5mm;
+    gap: 1mm 2mm;
+    break-inside: avoid;
+  }
+
+  [data-print-sheet]:not(:last-child) {
+    break-after: page;
+  }
+
+  [data-print-side="back"] [data-print-sheet] {
+    direction: rtl;
+  }
+
+  [data-print-card] {
+    grid-template-columns: minmax(0, 1fr);
+    direction: ltr;
+    border: 0.25mm solid black;
+    border-radius: 0;
+    background: white;
+  }
+
+  [data-print-side="front"] [data-print-answer],
+  [data-print-side="back"] [data-print-front] {
+    display: none;
+  }
+
+  [data-print-front],
+  [data-print-answer] {
+    padding: 1mm 2mm;
+  }
+
+  [data-print-front] svg {
+    width: 18.5mm;
+    height: 18.5mm;
+  }
+
+  [data-print-answer] {
+    border: 0;
+    font-size: 8pt;
+    line-height: 1.1;
+  }
+
+  [data-print-answer] strong {
+    margin-bottom: 0.5mm;
+    font-size: 11pt;
+  }
+
+  [data-print-answer] small {
+    font-size: 7.5pt;
+  }
+
+  [data-print-answer][data-print-dense],
+  [data-print-answer][data-print-dense] small {
+    font-size: 6.5pt;
+  }
+
+  [data-print-category] {
+    margin-top: 0.5mm;
+    color: #333;
+    font-size: 6pt;
+  }
+}

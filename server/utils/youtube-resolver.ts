@@ -1,3 +1,4 @@
+import { clipStartTime } from '#shared/utils/playback'
 import type { Song } from '@prisma/client'
 import prisma from '../../lib/prisma'
 import { getYouTubeOEmbedInfo } from './youtube-availability'
@@ -7,12 +8,9 @@ const REQUEST_TIMEOUT_MS = 6000
 const VERIFIED_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000
-const MAX_RESOLUTION_ATTEMPTS = 5
 const MAX_REJECTED_IDS = 10
 const MIN_VIDEO_SECONDS = 20
-const MAX_CLIP_SECONDS = 30
 
-const INVALIDATING_ERROR_CODES = new Set([2, 5, 100, 101, 150])
 const BAD_TITLE_WORDS = [
   'cover',
   'karaoke',
@@ -44,23 +42,13 @@ const STOP_WORDS = new Set([
   'topic'
 ])
 
-type ResolvableSong = Pick<
-  Song,
-  | 'id'
-  | 'title'
-  | 'artist'
-  | 'releaseYear'
-  | 'youtubeId'
-  | 'youtubeVerifiedAt'
-  | 'youtubeRejectedIds'
-  | 'startTime'
->
-
-export type PlayableSong<T extends ResolvableSong> = T & { youtubeId: string }
+type TrackMetadata = Pick<Song, 'title' | 'artist' | 'startTime'>
+type ResolvableSong = TrackMetadata & Pick<Song, 'id' | 'youtubeId' | 'youtubeVerifiedAt' | 'youtubeRejectedIds'>
 
 interface YouTubeConfig {
   apiKey: string
   regionCode: string
+  signal?: AbortSignal
 }
 
 interface YouTubeErrorPayload {
@@ -84,12 +72,12 @@ interface VideoDetails {
     embeddable?: boolean
     privacyStatus?: string
     uploadStatus?: string
+  }
+  contentDetails?: {
     regionRestriction?: {
       allowed?: string[]
       blocked?: string[]
     }
-  }
-  contentDetails?: {
     duration?: string
     contentRating?: {
       ytRating?: string
@@ -107,10 +95,9 @@ interface ResolvedVideo {
   verified?: boolean
 }
 
-const negativeCache = new Map<number, number>()
-const inflightResolutions = new Map<number, Promise<ResolvedVideo | null>>()
+const negativeCache = new Map<number, { key: string, until: number }>()
+const inflightResolutions = new Map<string, Promise<ResolvedVideo | null>>()
 let quotaBlockedUntil = 0
-let warnedMissingApiKey = false
 
 function getYouTubeConfig(): YouTubeConfig {
   try {
@@ -170,15 +157,17 @@ function tokenize(value: string): string[] {
 }
 
 function splitArtists(artist: string): string[] {
-  return [
-    artist,
-    ...artist.split(/\s*(?:feat\.?|ft\.?|&|,|\/|\s+i\s+)\s*/i)
-  ]
+  return artist
+    .split(/\s+(?:feat\.?|ft\.?|featuring|x|i)\s+|\s*[&,/]\s*/i)
     .map(value => value.trim())
     .filter(Boolean)
 }
 
-function titleMatches(song: ResolvableSong, title: string): boolean {
+function containsPhrase(text: string, phrase: string): boolean {
+  return Boolean(phrase) && ` ${text} `.includes(` ${phrase} `)
+}
+
+function titleMatches(song: TrackMetadata, title: string): boolean {
   const wantedTitle = normalizeText(song.title)
   const candidateTitle = normalizeText(title)
 
@@ -186,7 +175,7 @@ function titleMatches(song: ResolvableSong, title: string): boolean {
     return false
   }
 
-  if (candidateTitle.includes(wantedTitle)) {
+  if (containsPhrase(candidateTitle, wantedTitle)) {
     return true
   }
 
@@ -202,13 +191,12 @@ function titleMatches(song: ResolvableSong, title: string): boolean {
   return matches / wantedTokens.length >= 0.6
 }
 
-function artistMatches(song: ResolvableSong, title: string, channelTitle: string): boolean {
-  const haystackTokens = new Set(tokenize(`${title} ${channelTitle}`))
-
-  return splitArtists(song.artist).some((name) => {
-    return tokenize(name)
-      .filter(token => token.length >= 3)
-      .some(token => haystackTokens.has(token))
+function artistMatches(song: TrackMetadata, title: string, channelTitle: string): boolean {
+  const normalizedTitle = normalizeText(title)
+  const normalizedChannel = normalizeText(channelTitle)
+  return [song.artist, ...splitArtists(song.artist)].some((artist) => {
+    const name = normalizeText(artist)
+    return containsPhrase(normalizedTitle, name) || containsPhrase(normalizedChannel, name)
   })
 }
 
@@ -232,7 +220,7 @@ function parseDurationSeconds(value: string | undefined): number | null {
 }
 
 function regionAllowsVideo(video: VideoDetails, regionCode: string): boolean {
-  const restriction = video.status?.regionRestriction
+  const restriction = video.contentDetails?.regionRestriction
 
   if (!restriction) {
     return true
@@ -260,7 +248,7 @@ function isEmbeddableVideo(video: VideoDetails, regionCode: string): boolean {
     && (duration === null || duration >= MIN_VIDEO_SECONDS)
 }
 
-function scoreVideo(song: ResolvableSong, video: VideoDetails, rejected: Set<string>): number | null {
+function scoreVideo(song: TrackMetadata, video: VideoDetails, rejected: Set<string>, strict = false): number | null {
   if (!isEmbeddableVideo(video, getYouTubeConfig().regionCode) || rejected.has(video.id)) {
     return null
   }
@@ -297,50 +285,27 @@ function scoreVideo(song: ResolvableSong, video: VideoDetails, rejected: Set<str
     score -= 15
   }
 
-  if (BAD_TITLE_WORDS.some(word => normalizedTitle.includes(word))) {
-    score -= 60
-  }
+  const requestedTitle = normalizeText(song.title)
+  const alternate = BAD_TITLE_WORDS.some(word => containsPhrase(normalizedTitle, word) && !containsPhrase(requestedTitle, word))
+  if (strict && (alternate || !containsPhrase(normalizedTitle, requestedTitle))) return null
+  if (alternate) score -= 60
 
   return score >= 40 ? score : null
 }
 
-function chooseStartTime(song: ResolvableSong, durationSeconds: number | null): number {
-  const requested = Math.max(0, song.startTime)
-
-  if (!durationSeconds || durationSeconds <= 0) {
-    return requested
-  }
-
-  if (requested + MAX_CLIP_SECONDS <= durationSeconds) {
-    return requested
-  }
-
-  const fallback = Math.min(30, Math.floor(durationSeconds * 0.2))
-
-  if (fallback + MAX_CLIP_SECONDS <= durationSeconds) {
-    return fallback
-  }
-
-  return Math.max(0, durationSeconds - MAX_CLIP_SECONDS - 2)
+function searchUnavailable() {
+  return createError({
+    statusCode: 503,
+    statusMessage: Date.now() < quotaBlockedUntil ? 'YOUTUBE_QUOTA_LIMIT' : 'YOUTUBE_LOOKUP_FAILED'
+  })
 }
 
-async function searchVideoIds(
-  query: string,
-  config: YouTubeConfig,
-  relaxed: boolean
-): Promise<string[] | null> {
+async function searchVideoIds(query: string, config: YouTubeConfig, relaxed: boolean): Promise<string[]> {
   if (!config.apiKey) {
-    if (!warnedMissingApiKey) {
-      warnedMissingApiKey = true
-      console.warn('[youtube] NUXT_YOUTUBE_API_KEY is missing; new songs cannot be resolved')
-    }
-
-    return null
+    throw createError({ statusCode: 503, statusMessage: 'YOUTUBE_SEARCH_NOT_CONFIGURED' })
   }
 
-  if (Date.now() < quotaBlockedUntil) {
-    return null
-  }
+  if (Date.now() < quotaBlockedUntil) throw searchUnavailable()
 
   const url = new URL(`${YOUTUBE_API_URL}/search`)
 
@@ -358,11 +323,8 @@ async function searchVideoIds(
     url.searchParams.set('videoCategoryId', '10')
   }
 
-  const payload = await requestYouTube<SearchListResponse>(url)
-
-  if (!payload) {
-    return null
-  }
+  const payload = await requestYouTube<SearchListResponse>(url, config.signal)
+  if (!payload) throw searchUnavailable()
 
   return (payload.items ?? [])
     .map(item => item.id?.videoId)
@@ -383,7 +345,7 @@ async function fetchVideoDetails(
   url.searchParams.set('id', ids.slice(0, 50).join(','))
   url.searchParams.set('key', config.apiKey)
 
-  const payload = await requestYouTube<VideoListResponse>(url)
+  const payload = await requestYouTube<VideoListResponse>(url, config.signal)
 
   if (!payload) {
     return null
@@ -393,15 +355,16 @@ async function fetchVideoDetails(
 }
 
 function pickBestVideo(
-  song: ResolvableSong,
+  song: TrackMetadata,
   videos: VideoDetails[],
-  rejected: Set<string>
+  rejected: Set<string>,
+  strict = false
 ): VideoDetails | null {
   let bestVideo: VideoDetails | null = null
   let bestScore = Number.NEGATIVE_INFINITY
 
   for (const video of videos) {
-    const score = scoreVideo(song, video, rejected)
+    const score = scoreVideo(song, video, rejected, strict)
 
     if (score !== null && score > bestScore) {
       bestVideo = video
@@ -412,21 +375,22 @@ function pickBestVideo(
   return bestVideo
 }
 
-function resolveVideo(song: ResolvableSong, video: VideoDetails): ResolvedVideo {
+function resolveVideo(song: TrackMetadata, video: VideoDetails): ResolvedVideo {
   const duration = parseDurationSeconds(video.contentDetails?.duration)
 
   return {
     youtubeId: video.id,
-    startTime: chooseStartTime(song, duration),
+    startTime: clipStartTime(song.startTime, duration ?? undefined),
     verified: true
   }
 }
 
-async function requestYouTube<T extends YouTubeErrorPayload>(url: URL): Promise<T | null> {
+async function requestYouTube<T extends YouTubeErrorPayload>(url: URL, signal?: AbortSignal): Promise<T | null> {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   try {
     const response = await fetch(url, {
       headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout
     })
     const payload = await response.json().catch(() => null) as T | null
 
@@ -437,6 +401,8 @@ async function requestYouTube<T extends YouTubeErrorPayload>(url: URL): Promise<
         reason === 'quotaExceeded'
         || reason === 'dailyLimitExceeded'
         || reason === 'rateLimitExceeded'
+        || reason === 'userRateLimitExceeded'
+        || response.status === 429
       ) {
         quotaBlockedUntil = Date.now() + QUOTA_COOLDOWN_MS
         console.warn('[youtube] data api quota exceeded, using cached ids only')
@@ -504,51 +470,96 @@ async function resolveExistingVideo(
 }
 
 async function resolveFromSearch(
-  song: ResolvableSong,
+  song: TrackMetadata,
   config: YouTubeConfig,
-  rejected: Set<string>
+  rejected: Set<string>,
+  confirmEmbed = false
 ): Promise<ResolvedVideo | null> {
   const primaryArtist = splitArtists(song.artist)[0] ?? song.artist
-  const queries = [
-    `${primaryArtist} ${song.title}`,
-    `${song.artist} ${song.title}`
-  ].filter((query, index, all) => query.trim() && all.indexOf(query) === index)
+  const queries = new Set([`${primaryArtist} ${song.title}`, `${song.artist} ${song.title}`])
   let usedRelaxedSearch = false
 
   for (const query of queries) {
     let ids = await searchVideoIds(query, config, false)
-
-    if (ids === null) {
-      return null
-    }
-
-    if (ids.length === 0 && !usedRelaxedSearch) {
+    if (!ids.length && !usedRelaxedSearch) {
       usedRelaxedSearch = true
       ids = await searchVideoIds(query, config, true)
-
-      if (ids === null) {
-        return null
-      }
     }
-
     if (ids.length === 0) {
       continue
     }
 
     const details = await fetchVideoDetails(ids, config)
 
-    if (details === null) {
-      return null
-    }
+    if (details === null) throw searchUnavailable()
 
-    const bestVideo = pickBestVideo(song, details, rejected)
+    for (let attempt = 0; attempt < 3 && !config.signal?.aborted; attempt += 1) {
+      const bestVideo = pickBestVideo(song, details, rejected, confirmEmbed)
+      if (!bestVideo) break
+      if (!confirmEmbed) return resolveVideo(song, bestVideo)
 
-    if (bestVideo) {
-      return resolveVideo(song, bestVideo)
+      const embed = await getYouTubeOEmbedInfo(bestVideo.id, config.signal)
+      if (embed.known && embed.playable) return resolveVideo(song, bestVideo)
+      rejected.add(bestVideo.id)
     }
   }
 
   return null
+}
+
+export async function verifyTrackVideos<T extends TrackMetadata & { youtubeId?: string | null }>(
+  candidates: T[],
+  count: number,
+  signal: AbortSignal,
+  excludedIds: string[] = [],
+  keepProvidedIds = false
+): Promise<(T & { youtubeId: string })[]> {
+  const config = { ...getYouTubeConfig(), signal }
+  if (!config.apiKey) {
+    throw createError({ statusCode: 503, statusMessage: 'YOUTUBE_SEARCH_NOT_CONFIGURED' })
+  }
+
+  const confirmed: (T & { youtubeId: string })[] = []
+  const usedVideos = new Set(excludedIds)
+  const existing = new Map<string, VideoDetails>()
+  const ids = [...new Set(candidates.flatMap(track => track.youtubeId ? [track.youtubeId] : []))]
+  for (let offset = 0; offset < ids.length && !signal.aborted; offset += 50) {
+    const details = await fetchVideoDetails(ids.slice(offset, offset + 50), config)
+    if (!details) throw searchUnavailable()
+    for (const video of details) existing.set(video.id, video)
+  }
+
+  for (let offset = 0; offset < candidates.length && !signal.aborted; offset += 6) {
+    const batch = await Promise.allSettled(candidates.slice(offset, offset + 6).map(async (track) => {
+      const rejected = new Set(usedVideos)
+      const saved = track.youtubeId ? existing.get(track.youtubeId) : undefined
+      if (saved && scoreVideo(track, saved, rejected, true) !== null) {
+        const embed = await getYouTubeOEmbedInfo(saved.id, signal)
+        if (embed.known && embed.playable) {
+          const video = resolveVideo(track, saved)
+          return { ...track, youtubeId: video.youtubeId, startTime: video.startTime }
+        }
+        rejected.add(saved.id)
+      }
+
+      if (signal.aborted || (keepProvidedIds && track.youtubeId)) return null
+      const video = await resolveFromSearch(track, config, rejected, true)
+      return video ? { ...track, youtubeId: video.youtubeId, startTime: video.startTime } : null
+    }))
+    for (const result of batch) {
+      if (result.status !== 'fulfilled' || !result.value || usedVideos.has(result.value.youtubeId)) continue
+      usedVideos.add(result.value.youtubeId)
+      confirmed.push(result.value)
+    }
+    const failed = batch.find(result => result.status === 'rejected')
+    if (failed) {
+      if (!confirmed.length) throw failed.reason
+      break
+    }
+    if (confirmed.length >= count) break
+  }
+
+  return confirmed.slice(0, count)
 }
 
 async function persistResolution(
@@ -561,8 +572,16 @@ async function persistResolution(
 
   nextRejected.delete(resolved.youtubeId)
 
-  await prisma.song.update({
-    where: { id: song.id },
+  await prisma.song.updateMany({
+    where: {
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      startTime: song.startTime,
+      youtubeId: song.youtubeId,
+      youtubeVerifiedAt: song.youtubeVerifiedAt,
+      youtubeRejectedIds: song.youtubeRejectedIds
+    },
     data: {
       youtubeId: resolved.youtubeId,
       startTime: resolved.startTime,
@@ -572,7 +591,7 @@ async function persistResolution(
   })
 }
 
-async function resolveSongVideoUncached(song: ResolvableSong): Promise<ResolvedVideo | null> {
+async function resolveSongVideoUncached(song: ResolvableSong, key: string): Promise<ResolvedVideo | null> {
   const rejected = parseRejectedIds(song.youtubeRejectedIds)
   const config = getYouTubeConfig()
   const existing = await resolveExistingVideo(song, config, rejected)
@@ -589,7 +608,7 @@ async function resolveSongVideoUncached(song: ResolvableSong): Promise<ResolvedV
     return found
   }
 
-  negativeCache.set(song.id, Date.now() + NEGATIVE_CACHE_TTL_MS)
+  negativeCache.set(song.id, { key, until: Date.now() + NEGATIVE_CACHE_TTL_MS })
   console.warn('[youtube] could not resolve a playable video', {
     songId: song.id,
     title: song.title,
@@ -603,106 +622,31 @@ export async function resolveSongVideo(song: ResolvableSong): Promise<ResolvedVi
   if (song.youtubeId && isFreshVerification(song)) {
     return {
       youtubeId: song.youtubeId,
-      startTime: song.startTime
+      startTime: song.startTime,
+      verified: true
     }
   }
 
-  const negativeUntil = negativeCache.get(song.id)
-
-  if (negativeUntil && negativeUntil > Date.now()) {
+  const key = JSON.stringify([
+    song.id,
+    song.title,
+    song.artist,
+    song.startTime,
+    song.youtubeId,
+    song.youtubeVerifiedAt,
+    song.youtubeRejectedIds
+  ])
+  const previousFailure = negativeCache.get(song.id)
+  if (previousFailure?.key === key && previousFailure.until > Date.now()) {
     return null
   }
 
-  const inflight = inflightResolutions.get(song.id)
+  const inflight = inflightResolutions.get(key)
+  if (inflight) return inflight
 
-  if (inflight) {
-    return inflight
-  }
+  const promise = resolveSongVideoUncached(song, key)
+    .finally(() => inflightResolutions.delete(key))
 
-  const promise = resolveSongVideoUncached(song)
-    .finally(() => inflightResolutions.delete(song.id))
-
-  inflightResolutions.set(song.id, promise)
-
+  inflightResolutions.set(key, promise)
   return promise
-}
-
-export async function pickPlayableSong<T extends ResolvableSong>(
-  songs: T[],
-  excludedIds: ReadonlySet<number> = new Set(),
-  maxResolutionAttempts = MAX_RESOLUTION_ATTEMPTS
-): Promise<PlayableSong<T> | null> {
-  const available = songs.filter(song => !excludedIds.has(song.id))
-
-  for (let index = available.length - 1; index > 0; index -= 1) {
-    const randomIndex = Math.floor(Math.random() * (index + 1))
-    const current = available[index]!
-    available[index] = available[randomIndex]!
-    available[randomIndex] = current
-  }
-
-  let attempts = 0
-
-  for (const song of available) {
-    if (song.youtubeId && isFreshVerification(song)) {
-      return { ...song, youtubeId: song.youtubeId }
-    }
-
-    if (attempts >= maxResolutionAttempts) {
-      continue
-    }
-
-    attempts += 1
-    const resolved = await resolveSongVideo(song)
-
-    if (resolved) {
-      return {
-        ...song,
-        youtubeId: resolved.youtubeId,
-        startTime: resolved.startTime
-      }
-    }
-  }
-
-  return null
-}
-
-export function shouldInvalidateYouTubeVideo(errorCode: number): boolean {
-  return INVALIDATING_ERROR_CODES.has(errorCode)
-}
-
-export async function invalidateSongYouTubeVideo(songId: number, youtubeId: string): Promise<void> {
-  const song = await prisma.song.findUnique({
-    where: { id: songId },
-    select: {
-      id: true,
-      youtubeId: true,
-      youtubeRejectedIds: true
-    }
-  })
-
-  if (!song || (song.youtubeId && song.youtubeId !== youtubeId)) {
-    return
-  }
-
-  const rejected = parseRejectedIds(song.youtubeRejectedIds)
-
-  if (youtubeId) {
-    rejected.add(youtubeId)
-  }
-
-  await prisma.song.update({
-    where: { id: song.id },
-    data: {
-      youtubeId: null,
-      youtubeVerifiedAt: null,
-      youtubeRejectedIds: serializeRejectedIds(rejected)
-    }
-  })
-
-  negativeCache.set(song.id, Date.now() + NEGATIVE_CACHE_TTL_MS)
-}
-
-export function clearSongResolutionCache(songId: number): void {
-  negativeCache.delete(songId)
 }

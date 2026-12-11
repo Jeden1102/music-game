@@ -23,11 +23,12 @@ model Song {
   artist             String
   releaseYear        Int
   /// Empty until the first playback resolves an embeddable YouTube video.
-  youtubeId          String?   @unique
+  youtubeId          String?
   /// When the current youtubeId was last verified against the YouTube API.
   youtubeVerifiedAt  DateTime?
   /// Comma-separated IDs rejected by the IFrame player, to avoid retry loops.
   youtubeRejectedIds String?
+  audioUrl           String?   @db.Text
   startTime          Int       @default(0)
   lastPlayed         DateTime?
   categoryId         Int

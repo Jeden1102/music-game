@@ -23,7 +23,6 @@
     "@nuxt/ui": "^4.12.0",
     "@nuxtjs/i18n": "^10.6.0",
     "@prisma/client": "^5.22.0",
-    "jsqr": "^1.4.0",
     "nuxt": "^4.6.2",
     "prisma": "^5.22.0",
     "qrcode.vue": "^3.11.0",
