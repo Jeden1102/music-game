@@ -126,7 +126,9 @@
       "noSource": "Brak przypisanego lub znalezionego nagrania.",
       "sourceError": "Nie udało się pobrać źródła nagrania.",
       "timeout": "Odtwarzacz nie potwierdził 5 sekund odsłuchu w limicie czasu."
-    }
+    },
+    "playbackCountdown": "Start za {seconds} s",
+    "cardPlaybackNeedsClick": "Naciśnij Odtwórz, aby uruchomić utwór."
   },
   "locale": {
     "label": "Język",

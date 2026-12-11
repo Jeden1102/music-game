@@ -19,6 +19,30 @@ const testIssue = ref<PlaybackTestIssue>()
 const displayedSeconds = ref(0)
 const clipEnded = ref(false)
 const waitingForPlayback = ref(false)
+const countdown = ref<number>()
+const countdownDone = ref(false)
+let countdownTimer: ReturnType<typeof setInterval> | undefined
+
+function stopCountdown() {
+  clearInterval(countdownTimer)
+  countdown.value = undefined
+}
+
+function startCountdown(play?: () => void) {
+  stopCountdown()
+  countdown.value = 3
+  countdownTimer = setInterval(() => {
+    const remaining = (countdown.value ?? 1) - 1
+    if (remaining > 0) {
+      countdown.value = remaining
+      return
+    }
+
+    stopCountdown()
+    countdownDone.value = true
+    play?.()
+  }, 1000)
+}
 let playbackStart = 0
 let youtubePositionChecked = false
 let testedSeconds = 0
@@ -46,7 +70,7 @@ function waitForPlaybackClick() {
 
 function handlePlayRejection(error: unknown) {
   if (disposed || automaticFinished) return
-  if (autoTest && (error as { name?: string })?.name === 'NotAllowedError') {
+  if ((!test || autoTest) && (error as { name?: string })?.name === 'NotAllowedError') {
     waitForPlaybackClick()
   } else {
     handleAudioError()
@@ -70,6 +94,12 @@ onMounted(() => {
   if (autoTest) trackTimer = setTimeout(() => finishTest('unconfirmed', 'timeout'), 50000)
 })
 
+watch([clip, status], ([track, fetchStatus]) => {
+  if (!test && fetchStatus === 'success' && track?.source === 'youtube' && !countdownDone.value) {
+    startCountdown()
+  }
+}, { immediate: true })
+
 watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
   if (track?.source !== 'youtube' || !host) return
 
@@ -78,12 +108,14 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
   let visible = false
   let started = false
 
-  function startVisibleTest() {
+  function startVisiblePlayback() {
     if (!active || automaticFinished || started || !visible || document.hidden || !player) return
     started = true
     observer?.disconnect()
-    player.unMute()
-    startTestAttempt()
+    if (autoTest) {
+      player.unMute()
+      startTestAttempt()
+    }
     player.playVideo()
   }
   const readyTimeout = test
@@ -95,8 +127,9 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
   onCleanup(() => {
     active = false
     observer?.disconnect()
-    document.removeEventListener('visibilitychange', startVisibleTest)
+    document.removeEventListener('visibilitychange', startVisiblePlayback)
     clearTimeout(readyTimeout)
+    stopCountdown()
     player?.destroy()
     player = undefined
     youtubeReady.value = false
@@ -116,7 +149,7 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
       playerVars: {
         start: Math.floor(playbackStart),
         ...(!test && { end: Math.floor(playbackStart + CLIP_LENGTH_SECONDS) }),
-        autoplay: test ? 0 : 1,
+        autoplay: 0,
         playsinline: 1,
         origin: window.location.origin
       },
@@ -125,23 +158,25 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
           if (!active) return
           clearTimeout(readyTimeout)
           youtubeReady.value = true
-          if (!autoTest) return
+          if (test && !autoTest) return
           observer = new IntersectionObserver(([entry]) => {
             visible = !!entry && entry.intersectionRatio > 0.5
-            startVisibleTest()
+            startVisiblePlayback()
           }, { threshold: 0.51 })
           observer.observe(host)
-          document.addEventListener('visibilitychange', startVisibleTest)
+          document.addEventListener('visibilitychange', startVisiblePlayback)
         },
-        onAutoplayBlocked: () => { if (active && autoTest) waitForPlaybackClick() },
+        onAutoplayBlocked: () => { if (active && (!test || autoTest)) waitForPlaybackClick() },
         onStateChange: ({ data }) => {
           if (!active) return
           playing.value = data === api.PlayerState.PLAYING
+          if (playing.value) waitingForPlayback.value = false
           if (data === api.PlayerState.ENDED) clipEnded.value = true
         },
         onError: ({ data }) => {
           if (!active) return
           playing.value = false
+          stopCountdown()
           errorCode.value = data
           playbackError.value = true
           if (test) finishTest([100, 101, 150].includes(data) ? 'unavailable' : 'unconfirmed', data)
@@ -158,6 +193,7 @@ watch([clip, youtubeHost], async ([track, host], _, onCleanup) => {
 
 onBeforeUnmount(() => {
   disposed = true
+  stopCountdown()
   clearTimeout(playbackTimer)
   clearTimeout(trackTimer)
   audio.value?.pause()
@@ -171,7 +207,9 @@ function prepareAudio() {
     startTestAttempt()
     void audio.value.play().catch(handlePlayRejection)
   } else if (!test) {
-    void audio.value.play().catch(() => {})
+    startCountdown(() => {
+      void audio.value?.play().catch(handlePlayRejection)
+    })
   }
 }
 
@@ -268,6 +306,9 @@ function togglePlayback() {
 }
 
 async function retry() {
+  stopCountdown()
+  countdownDone.value = false
+  waitingForPlayback.value = false
   clearTimeout(playbackTimer)
   playbackTimer = undefined
   clipEnded.value = false
@@ -319,29 +360,37 @@ async function retry() {
     {{ t('sets.playbackSampleProgress', { seconds: displayedSeconds, total: PLAYBACK_TEST_SECONDS }) }}
   </p>
 
+  <p
+    v-if="countdown"
+    role="status"
+    class="my-4 text-3xl font-bold tabular-nums"
+  >
+    {{ t('sets.playbackCountdown', { seconds: countdown }) }}
+  </p>
+
   <audio
     v-if="clip?.source === 'audio' && !playbackError"
     ref="audio"
     :src="clip.audioUrl"
     preload="auto"
     @loadedmetadata="prepareAudio"
-    @playing="playing = true"
+    @playing="playing = true; waitingForPlayback = false"
     @pause="playing = false"
     @ended="playing = false; clipEnded = true"
     @error="handleAudioError"
   />
   <div
-    v-if="clip?.source === 'youtube' && !playbackError"
+    v-if="clip?.source === 'youtube' && !playbackError && (test || countdownDone)"
     ref="youtubeHost"
     class="mb-4 aspect-video min-h-[200px] bg-black"
   />
   <UAlert
     v-if="waitingForPlayback"
     color="warning"
-    :description="t('sets.playbackNeedsClick')"
+    :description="t(test ? 'sets.playbackNeedsClick' : 'sets.cardPlaybackNeedsClick')"
   />
   <UButton
-    v-if="(!autoTest || waitingForPlayback) && clip && !playbackError && !error"
+    v-if="(test || countdownDone) && (!autoTest || waitingForPlayback) && clip && !playbackError && !error"
     class="mt-2"
     size="xl"
     :icon="playing ? 'i-lucide-pause' : 'i-lucide-play'"

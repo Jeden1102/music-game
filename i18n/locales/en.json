@@ -126,7 +126,9 @@
       "noSource": "No recording was assigned or found.",
       "sourceError": "The recording source could not be loaded.",
       "timeout": "The player did not confirm five seconds of playback before the timeout."
-    }
+    },
+    "playbackCountdown": "Starting in {seconds} s",
+    "cardPlaybackNeedsClick": "Press Play to start the track."
   },
   "locale": {
     "label": "Language",
