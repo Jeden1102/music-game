@@ -11,7 +11,8 @@ const sample = JSON.stringify({
     artist: 'Rick Astley',
     releaseYear: 1987,
     youtubeId: 'dQw4w9WgXcQ',
-    startTime: 0
+    startTime: 0,
+    clipLength: 30
   }]
 }, null, 2)
 

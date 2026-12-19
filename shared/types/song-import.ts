@@ -5,6 +5,7 @@ export interface SongImportItem {
   /** Optional. Leave empty to let the server resolve an embeddable video on first play. */
   youtubeId?: string | null
   startTime: number
+  clipLength: number
   category: string
 }
 

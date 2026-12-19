@@ -32,7 +32,7 @@ export function readSetTracks(tracks: unknown[], category: string) {
 
     const raw = track as Record<string, unknown>
     const [song] = parseSongImport([{ ...raw, youtubeId: raw.youtubeId || undefined, category }])
-    const { title, artist, releaseYear, youtubeId, startTime } = song!
+    const { title, artist, releaseYear, youtubeId, startTime, clipLength } = song!
     const answer = trackKey({ title, artist })
     if (answers.has(answer)) {
       throw createError({ statusCode: 422, statusMessage: 'DUPLICATE_TRACK' })
@@ -51,6 +51,6 @@ export function readSetTracks(tracks: unknown[], category: string) {
       }
     }
 
-    return { title, artist, releaseYear, youtubeId, startTime, audioUrl }
+    return { title, artist, releaseYear, youtubeId, startTime, clipLength, audioUrl }
   })
 }

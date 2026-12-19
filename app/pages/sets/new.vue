@@ -63,7 +63,7 @@ async function save() {
     const result = await $fetch('/api/sets', {
       method: 'POST',
       headers: headers.value,
-      body: { name: name.value, songs: rows.value.map(row => ({ ...row, startTime: row.startTime || 0 })) }
+      body: { name: name.value, songs: rows.value }
     })
     await navigateTo(`/sets/${result.id}`)
   } catch (error) {

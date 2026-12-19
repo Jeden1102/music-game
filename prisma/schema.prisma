@@ -17,6 +17,12 @@ model Category {
   songs Song[]
 }
 
+model Album {
+  id    Int    @id @default(autoincrement())
+  name  String @unique
+  songs Song[]
+}
+
 model Song {
   id                 Int       @id @default(autoincrement())
   title              String
@@ -28,14 +34,18 @@ model Song {
   youtubeVerifiedAt  DateTime?
   /// Comma-separated IDs rejected by the IFrame player, to avoid retry loops.
   youtubeRejectedIds String?
+  albumId            Int?
+  album              Album?    @relation(fields: [albumId], references: [id])
   audioUrl           String?   @db.Text
-  startTime          Int       @default(0)
+  startTime          Int       @default(20)
+  clipLength         Int       @default(30)
   lastPlayed         DateTime?
   categoryId         Int
   category           Category  @relation(fields: [categoryId], references: [id], onDelete: Cascade)
 
   @@index([categoryId])
   @@index([lastPlayed])
+  @@index([albumId])
 }
 
 /// Durable state of a game room. Gameplay is no longer kept in process memory.

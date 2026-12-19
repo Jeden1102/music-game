@@ -1,0 +1,5 @@
+-- AlterTable
+ALTER TABLE `Song` ADD COLUMN `clipLength` INTEGER NOT NULL DEFAULT 30,
+    MODIFY `startTime` INTEGER NOT NULL DEFAULT 20;
+
+UPDATE Song SET startTime = 20 WHERE startTime = 0;

@@ -13,6 +13,7 @@ export default defineEventHandler(async (event) => {
         artist: true,
         releaseYear: true,
         startTime: true,
+        clipLength: true,
         audioUrl: true,
         youtubeId: true,
         categoryId: true

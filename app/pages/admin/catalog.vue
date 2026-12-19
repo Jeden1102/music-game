@@ -89,7 +89,8 @@ function openTrack(song?: NonNullable<typeof catalog.value>['tracks'][number]) {
         releaseYear: song.releaseYear,
         audioUrl: song.audioUrl ?? undefined,
         youtubeId: song.youtubeId ?? undefined,
-        startTime: song.startTime
+        startTime: song.startTime,
+        clipLength: song.clipLength
       }
     : { title: '', artist: '', releaseYear: maxYear }
   categoryId.value = song?.categoryId ?? categoryFilter.value ?? categories.value[0]?.value
@@ -136,7 +137,7 @@ async function generateBatch() {
 function saveBatch() {
   return mutate('POST', undefined, {
     categoryId: categoryId.value,
-    songs: suggestions.value.map(song => ({ ...song, startTime: song.startTime || 0 }))
+    songs: suggestions.value
   })
 }
 
@@ -180,7 +181,7 @@ async function mutate(method: 'POST' | 'PATCH' | 'DELETE', id?: number, body?: o
 
 function save() {
   const body = tab.value === 'tracks'
-    ? { ...track.value, startTime: track.value.startTime || 0, categoryId: categoryId.value }
+    ? { ...track.value, categoryId: categoryId.value }
     : { name: name.value }
   return mutate(editingId.value ? 'PATCH' : 'POST', editingId.value, body)
 }

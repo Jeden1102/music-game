@@ -6,7 +6,7 @@ Twórz tematyczne zestawy muzyczne i drukuj karty do gry przy stole. Na jednej p
 
 1. Zainstaluj zależności przez `pnpm install`.
 2. Skopiuj `.env.example` do `.env` i uzupełnij `DATABASE_URL` (MySQL) oraz `ADMIN_SECRET`.
-3. Uruchom `pnpm db:push`, aby zaktualizować schemat bazy. Polecenie dodaje pole dla adresu audio i pozwala używać tego samego filmu YouTube w kilku zestawach. Dotychczasowe kategorie i piosenki pojawią się w katalogu.
+3. Uruchom `pnpm exec prisma migrate deploy`. Jeśli istniejąca baza nie ma historii migracji i odpowiada dokładnie schematowi `0_init`, przed pierwszym wdrożeniem oznacz ten stan przez `pnpm exec prisma migrate resolve --applied 0_init`.
 4. Opcjonalnie uruchom `pnpm db:seed`, aby dodać przykładowe zestawy.
 5. Uruchom `pnpm dev`.
 
@@ -22,7 +22,7 @@ W środowisku docelowym ustaw `NUXT_PUBLIC_SITE_URL` na publiczny adres aplikacj
 
 ## Odtwarzanie
 
-Kod QR otwiera odtwarzacz bez logowania. Fragment trwa do 30 sekund i zaczyna się domyślnie od 20. sekundy. Dla krótszego nagrania start może wypaść wcześniej. Test odtwarzalności zalicza utwór po 5 sekundach faktycznego odtwarzania. Jeśli przeglądarka zablokuje autoodtwarzanie, gracz może nacisnąć **Odtwórz**.
+Kod QR otwiera odtwarzacz bez logowania. W sekcji **Ustawienia gry** na stronie głównej ustaw początek i długość fragmentu dla wszystkich kart. Odtwarzacz korzysta z ustawień zapisanych w lokalnej pamięci przeglądarki na urządzeniu odtwarzającym, niezależnie od danych utworu. Domyślnie fragment zaczyna się w 20. sekundzie i trwa 30 sekund. Odtwarzanie kończy się najpóźniej wraz z nagraniem. Jeśli początek wypada poza nagraniem, odtwarzanie zaczyna się od zera. Test odtwarzalności zalicza utwór po 5 sekundach faktycznego odtwarzania. Jeśli przeglądarka zablokuje autoodtwarzanie, gracz może nacisnąć **Odtwórz**.
 
 Bezpośredni adres audio HTTPS pozwala odtwarzać nagranie bez pokazywania tytułu, wykonawcy i roku. Użyj pliku audio dostępnego dla urządzeń graczy. Bez adresu audio aplikacja używa odtwarzacza YouTube, który może pokazywać informacje o filmie. Ustaw `NUXT_YOUTUBE_API_KEY`, aby wyszukiwać filmy dla utworów bez podanego identyfikatora YouTube.
 
@@ -44,10 +44,11 @@ Na stronie zestawu wybierz **Importuj JSON**. Wklej JSON lub wczytaj plik i poda
       "artist": "Rick Astley",
       "releaseYear": 1987,
       "youtubeId": "dQw4w9WgXcQ",
-      "startTime": 0
+      "startTime": 0,
+      "clipLength": 30
     }
   ]
 }
 ```
 
-Wymagane są `title`, `artist` i liczbowy `releaseYear`. `youtubeId` to opcjonalny identyfikator filmu. Bez niego aplikacja wyszuka nagranie. `startTime` jest opcjonalny i podawany w sekundach. Wartość 0 wybiera domyślny start. Kategorię wyznacza otwarty zestaw. Duplikaty są pomijane. Jeśli nagrania YouTube nie uda się potwierdzić, utwór nadal zostanie zaimportowany, a formularz pokaże ostrzeżenie.
+Wymagane są `title`, `artist` i liczbowy `releaseYear`. `youtubeId` to opcjonalny identyfikator filmu. Bez niego aplikacja wyszuka nagranie. Opcjonalne pola `startTime` (0–3600) i `clipLength` (1–3600) przyjmują całkowite sekundy. Start 0 oznacza początek nagrania. Kategorię wyznacza otwarty zestaw. Duplikaty są pomijane. Jeśli nagrania YouTube nie uda się potwierdzić, utwór nadal zostanie zaimportowany, a formularz pokaże ostrzeżenie.

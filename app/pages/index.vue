@@ -1,6 +1,25 @@
 <script setup lang="ts">
+import { CLIP_LENGTH_SECONDS, CLIP_START_SECONDS } from '#shared/utils/playback'
+import { maxPlaybackSeconds, readPlaybackSettings, savePlaybackSettings } from '~/utils/playbackSettings'
+
 const { t } = useI18n()
 const { data: sets, error, refresh } = await useFetch('/api/sets')
+
+const settings = ref({ startTime: CLIP_START_SECONDS, clipLength: CLIP_LENGTH_SECONDS })
+const toast = useToast()
+
+onMounted(() => {
+  settings.value = readPlaybackSettings()
+})
+
+function saveSettings() {
+  try {
+    savePlaybackSettings(settings.value)
+    toast.add({ title: t('sets.settingsSaved'), color: 'success' })
+  } catch {
+    toast.add({ title: t('sets.settingsError'), color: 'error' })
+  }
+}
 </script>
 
 <template>
@@ -30,6 +49,46 @@ const { data: sets, error, refresh } = await useFetch('/api/sets')
         />
       </div>
     </div>
+
+    <UCard class="mb-6">
+      <h2 class="font-bold text-highlighted">
+        {{ t('sets.settings') }}
+      </h2>
+      <p class="mt-1 text-sm text-muted">
+        {{ t('sets.settingsHint') }}
+      </p>
+      <form
+        class="mt-4 grid items-end gap-4 sm:grid-cols-[1fr_1fr_auto]"
+        @submit.prevent="saveSettings"
+      >
+        <UFormField :label="t('sets.start')">
+          <UInput
+            v-model.number="settings.startTime"
+            type="number"
+            class="w-full"
+            min="0"
+            :max="maxPlaybackSeconds"
+            required
+          />
+        </UFormField>
+        <UFormField :label="t('sets.clipLength')">
+          <UInput
+            v-model.number="settings.clipLength"
+            type="number"
+            class="w-full"
+            min="1"
+            :max="maxPlaybackSeconds"
+            required
+          />
+        </UFormField>
+        <UButton
+          type="submit"
+          class="justify-center"
+          icon="i-lucide-check"
+          :label="t('catalog.save')"
+        />
+      </form>
+    </UCard>
 
     <UAlert
       v-if="error"

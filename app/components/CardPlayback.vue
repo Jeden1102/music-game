@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import {
-  CLIP_LENGTH_SECONDS,
   PLAYBACK_TEST_SECONDS,
   clipStartTime,
   type PlaybackTestIssue,
   type PlaybackTestResult
 } from '#shared/utils/playback'
+import { readPlaybackSettings } from '~/utils/playbackSettings'
 import { loadYouTubeApi } from '~/utils/youtube'
 import type { YouTubePlayer } from '~/types/youtube'
 
@@ -45,7 +45,8 @@ const testIssue = ref<PlaybackTestIssue>()
 const displayedSeconds = ref(0)
 const clipEnded = ref(false)
 const waitingForPlayback = ref(false)
-let playbackStart = 0
+const { startTime, clipLength } = readPlaybackSettings()
+let playbackStart = startTime
 let youtubePositionChecked = false
 let testedSeconds = 0
 let playbackTimer: ReturnType<typeof setTimeout> | undefined
@@ -145,7 +146,7 @@ watch(
     try {
       const api = await loadYouTubeApi()
       if (!active || disposed) return
-      playbackStart = clipStartTime(track.startTime)
+      playbackStart = startTime
       youtubePositionChecked = false
       const mount = document.createElement('div')
       host.append(mount)
@@ -224,7 +225,7 @@ onBeforeUnmount(() => {
 
 function prepareAudio() {
   if (!audio.value || clip.value?.source !== 'audio') return
-  playbackStart = clipStartTime(clip.value.startTime, audio.value.duration)
+  playbackStart = clipStartTime(startTime, audio.value.duration)
   audio.value.currentTime = playbackStart
   if (autoTest) {
     startTestAttempt()
@@ -238,7 +239,7 @@ function alignYouTubeStart() {
   if (!(duration > 0)) return
 
   youtubePositionChecked = true
-  const start = clipStartTime(clip.value?.startTime ?? 0, duration)
+  const start = clipStartTime(startTime, duration)
   if (start !== playbackStart || player.getCurrentTime() < start - 1) {
     playbackStart = start
     player.seekTo(start, true)
@@ -251,7 +252,7 @@ function pauseMedia() {
 }
 
 watch(playing, (isPlaying, _, onCleanup) => {
-  if (!isPlaying || (test && testResult.value === 'played')) return
+  if (!isPlaying || !clip.value || (test && testResult.value === 'played')) return
 
   alignYouTubeStart()
 
@@ -285,7 +286,7 @@ watch(playing, (isPlaying, _, onCleanup) => {
       clearInterval(interval)
       finishTest('played')
     } else {
-      if (current < playbackStart + CLIP_LENGTH_SECONDS) return
+      if (current < playbackStart + clipLength) return
       clearInterval(interval)
       clipEnded.value = true
     }

@@ -1,4 +1,5 @@
 import type { SongImportItem, SongImportResult } from '#shared/types/song-import'
+import { CLIP_START_SECONDS, CLIP_LENGTH_SECONDS } from '#shared/utils/playback'
 import prisma from '../../lib/prisma'
 
 const YOUTUBE_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/
@@ -106,8 +107,11 @@ export function parseSongImport(input: unknown): SongImportItem[] {
       ),
       youtubeId: readOptionalYoutubeId(rawSong.youtubeId, index),
       startTime: rawSong.startTime === undefined
-        ? 0
+        ? CLIP_START_SECONDS
         : readInteger(rawSong.startTime, 'startTime', index, 0, MAX_CLIP_START_SECONDS),
+      clipLength: rawSong.clipLength === undefined
+        ? CLIP_LENGTH_SECONDS
+        : readInteger(rawSong.clipLength, 'clipLength', index, 1, 3600),
       category: readString(rawSong.category, 'category', index, 60)
     }
   })
@@ -155,6 +159,7 @@ export async function importSongs(songs: SongImportItem[]): Promise<SongImportRe
       artist: song.artist,
       releaseYear: song.releaseYear,
       startTime: song.startTime,
+      clipLength: song.clipLength,
       categoryId
     }
     const youtubeData = song.youtubeId === undefined

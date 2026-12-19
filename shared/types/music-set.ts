@@ -5,6 +5,7 @@ export interface TrackDraft {
   youtubeId?: string
   audioUrl?: string
   startTime?: number
+  clipLength?: number
 }
 
 export const MAX_SET_TRACKS = 60

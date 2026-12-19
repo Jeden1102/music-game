@@ -45,16 +45,6 @@ const { t } = useI18n()
           required
         />
       </UFormField>
-      <UFormField :label="t('sets.start')">
-        <UInput
-          v-model.number="row.startTime"
-          type="number"
-          class="w-full"
-          min="0"
-          max="3600"
-          placeholder="0"
-        />
-      </UFormField>
       <UFormField
         v-if="!youtubeOnly"
         :label="t('sets.audio')"

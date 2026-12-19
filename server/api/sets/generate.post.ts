@@ -31,7 +31,7 @@ export default defineEventHandler(async (event) => {
           songs: {
             take: count,
             orderBy: { id: 'asc' },
-            select: { title: true, artist: true, releaseYear: true, youtubeId: true, startTime: true }
+            select: { title: true, artist: true, releaseYear: true, youtubeId: true, startTime: true, clipLength: true }
           }
         }
       })
